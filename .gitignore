@@ -1,0 +1,25 @@
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# --- Data / media (대용량, git에 올리지 않음) ---
+*.mp4
+*.avi
+*.mov
+frames/
+data/raw/
+data/processed/
+
+# --- Editor / OS (머신마다 다른 절대경로 포함) ---
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
