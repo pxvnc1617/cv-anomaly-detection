@@ -3,10 +3,20 @@ import json
 import re 
 from llm import Label
 from pathlib import Path
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from tqdm import tqdm
 
 class GenerateLabel(Label):
-    def __init__(self, context_prompt_path:Path, llm_deployed_model = 'gpt-4o'):
+    def __init__(self, input_dir:Path, output_dir:Path, context_prompt_path:Path, llm_deployed_model = 'gpt-4o'):
         super().__init__(context_prompt_path, llm_deployed_model)
+        self.input_dir = input_dir
+        self.output_dir = output_dir
+        self._validate_path()
+
+    def _validate_path(self):
+        if not all([isinstance(self.input_dir, Path), isinstance(self.output_dir, Path)]):
+            raise ValueError(f"input_dir and output_dir must be a pathlib.Path")
 
     def encode_image(self, image_path:Path):
         """Encodes an image to Base64 string"""
@@ -16,6 +26,33 @@ class GenerateLabel(Label):
         except Exception as e:
             print(f"Error encoding image {image_path}: {e}")
             return None
+
+    def process_image(self, image_path) -> dict:
+        """Process an image by encoding it into base64 and gent a label from LLM"""
+        base64_image = self.encode_image(image_path)
+        if base64_image is None:
+            raise ValueError(f"Failed to encode image: {image_path}")
+        json_response = self.run(base64_image)
+        return self.parse_json_str(json_response)
+
+    def exe_label(self, max_workers:int=4):
+        files = self.input_dir.glob("*.jpg")
+        if not files: 
+            print(f"NO image found in : {self.input_dir}")
+            return
+
+        results = OrderedDict()
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = {executor.submit(self.process_image, file): file for file in files}
+
+            for future in tqdm(as_completed(future), total=len(files), desc='Processing...'):
+                file = futures[future]
+                try:
+                    res = future.result()
+                    results[file.name] = res
+                except Exception as e:
+                    print(f"Failed file: {file}, {e}")
+
 
     def parse_json_str(self, json_str:str) -> dict:
         """Extract JSON from a string, handling edge cases"""
@@ -29,7 +66,7 @@ class GenerateLabel(Label):
             return json.loads(json_data)
         except (json.JSONDecodeError, IndexError) as e:
             print(f"Error parsing JSON: {e}")
-            return None
+            return None    
 
 if __name__=='__main__':
     context_prompt = Path('prompts') / 'label.md'
