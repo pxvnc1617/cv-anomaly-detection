@@ -6,6 +6,7 @@ from pathlib import Path
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from tqdm import tqdm
+import pandas as pd
 
 class GenerateLabel(Label):
     def __init__(self, input_dir:Path, output_dir:Path, context_prompt_path:Path, llm_deployed_model = 'gpt-4o'):
@@ -36,7 +37,7 @@ class GenerateLabel(Label):
         return self.parse_json_str(json_response)
 
     def exe_label(self, max_workers:int=4):
-        files = self.input_dir.glob("*.jpg")
+        files = list(self.input_dir.glob("*.jpg"))
         if not files: 
             print(f"NO image found in : {self.input_dir}")
             return
@@ -45,13 +46,19 @@ class GenerateLabel(Label):
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = {executor.submit(self.process_image, file): file for file in files}
 
-            for future in tqdm(as_completed(future), total=len(files), desc='Processing...'):
+            for future in tqdm(as_completed(futures), total=len(files), desc='Processing...'):
                 file = futures[future]
                 try:
                     res = future.result()
                     results[file.name] = res
                 except Exception as e:
                     print(f"Failed file: {file}, {e}")
+
+        # Save
+        self.output_dir.mkdir(exist_ok=True)
+        output_file_path = self.output_dir / 'labels.json'
+        with output_file_path.open('w', encoding='utf-8') as f:
+            json.dump(results, f, ensure_ascii=False, indent=4)
 
 
     def parse_json_str(self, json_str:str) -> dict:
@@ -66,14 +73,27 @@ class GenerateLabel(Label):
             return json.loads(json_data)
         except (json.JSONDecodeError, IndexError) as e:
             print(f"Error parsing JSON: {e}")
-            return None    
+            return None
+
+def label_df(file_path:Path) -> pd.DataFrame:
+    with file_path.open('r', encoding='utf-8') as f:
+        data = json.load(f)
+
+    return pd.DataFrame.from_dict(data, orient='index')
 
 if __name__=='__main__':
+    input_dir = Path('frames')
+    output_dir = Path('labels')
     context_prompt = Path('prompts') / 'label.md'
-    generate_label = GenerateLabel(context_prompt_path=context_prompt) # Keyword Argument
+    
+    generate_label = GenerateLabel(
+        input_dir = input_dir,
+        output_dir = output_dir,
+        context_prompt_path = context_prompt
+    )
 
-    image_path = Path('frames') / "frame_0.jpg"
-    b64_image = generate_label.encode_image(image_path)
-    response = generate_label.run(b64_image)
-    response = generate_label.parse_json_str(response)
-    print(f"{type(response)}, {response}")
+    generate_label.exe_label(max_workers=5)
+
+    label_file = Path('labels') / 'labels.json'
+    df = label_df(label_file)
+    print(df)
