@@ -1,0 +1,10 @@
+# 프레임 추출
+opencv-python
+
+# Azure OpenAI 라벨링
+openai
+python-dotenv
+
+# 배치 처리 / 결과 분석
+tqdm
+pandas
